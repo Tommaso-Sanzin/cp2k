@@ -2,4 +2,5 @@
 #      for details see cp2k/tools/do_regtest
 # Tests inputs for the SCCS models
 "H2O_sccs_otdiis_cd5.inp" = [{matcher = "E_total", tol = 1.0E-12, ref = -17.22654049696517}]
+"H2O_sccs_eps_adapt.inp" = [{matcher = "E_total", tol = 1.0E-10, ref = -17.230873874515403}]
 #EOF

@@ -602,6 +602,8 @@ MODULE cp_control_types
                                               beta = 0.0_dp, &
                                               beta_solvent = 0.0_dp, &
                                               delta_rho = 0.0_dp, &
+                                              eps_adapt = 0.0_dp, &
+                                              eps_iter_used = 0.0_dp, &
                                               eps_sccs = 0.0_dp, &
                                               eps_scf = 0.0_dp, &
                                               epsilon_solvent = 0.0_dp, &

@@ -782,6 +782,8 @@ CONTAINS
                                       i_val=dft_control%sccs_control%derivative_method)
             CALL section_vals_val_get(sccs_section, "METHOD", &
                                       i_val=dft_control%sccs_control%method_id)
+            CALL section_vals_val_get(sccs_section, "EPS_ADAPT", &
+                                      r_val=dft_control%sccs_control%eps_adapt)
             CALL section_vals_val_get(sccs_section, "EPS_SCCS", &
                                       r_val=dft_control%sccs_control%eps_sccs)
             CALL section_vals_val_get(sccs_section, "EPS_SCF", &
@@ -2769,6 +2771,9 @@ CONTAINS
             WRITE (UNIT=output_unit, FMT="(T2,A,T61,ES20.6)") &
                "SCCS| Tolerance for the convergence of the SCCS iteration cycle", &
                dft_control%sccs_control%eps_sccs
+            WRITE (UNIT=output_unit, FMT="(T2,A,T61,ES20.6)") &
+               "SCCS| Factor to loosen the tolerance during the SCF", &
+               dft_control%sccs_control%eps_adapt
             WRITE (UNIT=output_unit, FMT="(T2,A,T61,I20)") &
                "SCCS| Maximum number of iteration steps", &
                dft_control%sccs_control%max_iter

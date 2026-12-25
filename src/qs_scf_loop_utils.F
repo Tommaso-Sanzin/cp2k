@@ -3065,9 +3065,10 @@ CONTAINS
       LOGICAL, INTENT(OUT)                               :: u_changed
 
       INTEGER                                            :: ikind
-      LOGICAL                                            :: davidson_tightening, u_pending, &
-                                                            update_validated
+      LOGICAL                                            :: davidson_tightening, sccs_tightening, &
+                                                            u_pending, update_validated
       REAL(KIND=dp)                                      :: eps_u, ramp, target_u, u
+      TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(qs_kind_type), POINTER                        :: qs_kinds(:)
 
@@ -3084,7 +3085,7 @@ CONTAINS
 
       CALL external_control(should_stop, "SCF", target_time=qs_env%target_time, &
                             start_time=qs_env%start_time)
-      CALL get_qs_env(qs_env, kpoints=kpoints, qs_kind_set=qs_kinds)
+      CALL get_qs_env(qs_env, dft_control=dft_control, kpoints=kpoints, qs_kind_set=qs_kinds)
       IF (ASSOCIATED(kpoints)) THEN
          IF (ALLOCATED(kpoints%hubbard_q)) THEN
             DO ikind = 1, SIZE(qs_kinds)
@@ -3117,6 +3118,10 @@ CONTAINS
                                      scf_env%iter_delta < scf_env%block_davidson_env(1)%eps_iter_used
             END IF
          END IF
+         sccs_tightening = .FALSE.
+         IF (dft_control%do_sccs) THEN
+            sccs_tightening = dft_control%sccs_control%eps_iter_used > dft_control%sccs_control%eps_sccs
+         END IF
          IF (davidson_tightening) THEN
             ! the adaptive inner tolerance of the Davidson solve that produced
             ! this mixing delta was looser than the delta itself. The apparent
@@ -3132,6 +3137,15 @@ CONTAINS
                MIN(scf_env%block_davidson_env(1)%eps_iter_prev, &
                    MAX(scf_env%block_davidson_env(1)%eps_iter, &
                        0.1_dp*scf_env%block_davidson_env(1)%eps_iter_used))
+         ELSE IF (sccs_tightening) THEN
+            ! the polarisation density of this step was converged with a loosened
+            ! tolerance only. The next step uses EPS_SCCS, because the SCF delta
+            ! is now below EPS_SCF
+            IF (output_unit > 0) THEN
+               WRITE (UNIT=output_unit, FMT="(T3,A,ES9.2,A)") &
+                  "*** SCF converged with the loose SCCS tolerance ", &
+                  dft_control%sccs_control%eps_iter_used, " - continuing ***"
+            END IF
          ELSE
             IF (output_unit > 0) THEN
                WRITE (UNIT=output_unit, FMT="(/,T3,A,I5,A/)") &

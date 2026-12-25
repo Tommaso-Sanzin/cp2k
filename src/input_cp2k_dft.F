@@ -2893,6 +2893,21 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, &
+                          name="EPS_ADAPT", &
+                          description="Loosens the tolerance of the SCCS iteration cycle as long as the SCF is not converged. "// &
+                          "EPS_SCCS is multiplied by this factor times the ratio of the SCF error to its target, i.e. "// &
+                          "EPS_SCF of the &SCF section, if the product is larger than 1. The resulting tolerance "// &
+                          "is at most 1.0E-3. The last SCF step always uses EPS_SCCS. The value 0 always requests "// &
+                          "EPS_SCCS. This keyword is only used for OT with the DIIS minimizer.", &
+                          repeats=.FALSE., &
+                          n_var=1, &
+                          type_of_var=real_t, &
+                          default_r_val=0.1_dp, &
+                          usage="EPS_ADAPT 0.0")
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, &
                           name="EPS_SCCS", &
                           variants=s2a("EPS_ITER", "TAU_POL"), &
                           description="Tolerance for the convergence of the polarisation density, "// &

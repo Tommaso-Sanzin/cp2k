@@ -104,6 +104,7 @@ MODULE qs_sccs
    USE rs_methods,                      ONLY: derive_fdm_cd3,&
                                               derive_fdm_cd5,&
                                               derive_fdm_cd7
+   USE scf_control_types,               ONLY: scf_control_type
    USE string_utilities,                ONLY: uppercase
 #include "./base/base_uses.f90"
 
@@ -139,7 +140,8 @@ CONTAINS
          OPTIONAL                                        :: h_stress
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'sccs'
-      REAL(KIND=dp), PARAMETER                           :: epstol = 1.0E-8_dp
+      REAL(KIND=dp), PARAMETER                           :: eps_iter_max = 1.0E-3_dp, &
+                                                            epstol = 1.0E-8_dp
 
       CHARACTER(LEN=4*default_string_length)             :: message, my_pos_cube
       CHARACTER(LEN=default_path_length)                 :: cube_path, filename, mpi_filename, &
@@ -151,8 +153,9 @@ CONTAINS
       LOGICAL                                            :: append_cube, calculate_stress_tensor, &
                                                             do_kpoints, mpi_io, should_output
       REAL(KIND=dp) :: alpha_zeta, cavity_surface, cavity_volume, cell_volume, delta_eta, &
-         delta_zeta, dphi2, dvol, e_tot, epsilon_solvent, f, f0, polarisation_charge, r, R_solv, &
-         rho_delta, rho_delta_avg, rho_delta_max, rho_iter_new, tot_rho_elec, tot_rho_solute
+         delta_zeta, dphi2, dvol, e_tot, eps_iter, epsilon_solvent, f, f0, polarisation_charge, r, &
+         R_solv, rho_delta, rho_delta_avg, rho_delta_max, rho_iter_new, tot_rho_elec, &
+         tot_rho_solute
       REAL(KIND=dp), DIMENSION(3)                        :: abc, lxyz, uxyz
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(cp_subsys_type), POINTER                      :: cp_subsys
@@ -173,6 +176,7 @@ CONTAINS
       TYPE(qs_rho_type), POINTER                         :: rho
       TYPE(qs_scf_env_type), POINTER                     :: scf_env
       TYPE(sccs_control_type), POINTER                   :: sccs_control
+      TYPE(scf_control_type), POINTER                    :: scf_control
       TYPE(section_vals_type), POINTER                   :: input
 
       CALL timeset(routineN, handle)
@@ -190,6 +194,7 @@ CONTAINS
       NULLIFY (pw_pools)
       NULLIFY (rho)
       NULLIFY (sccs_control)
+      NULLIFY (scf_control)
       NULLIFY (scf_env)
 
       ! Load data from Quickstep environment
@@ -202,6 +207,7 @@ CONTAINS
                       para_env=para_env, &
                       pw_env=pw_env, &
                       rho=rho, &
+                      scf_control=scf_control, &
                       scf_env=scf_env)
       CALL cp_subsys_get(cp_subsys, particles=particles)
 
@@ -683,13 +689,24 @@ CONTAINS
          CALL auxbas_pw_pool%create_pw(rho_tot)
          CALL pw_axpy(rho_tot, rho_tot_zero, rho_pw_r_sccs)
 
-         CALL auxbas_pw_pool%create_pw(phi_tot)
-         CALL pw_zero(phi_tot)
-
          IF (sccs_control%method_id == sccs_saa_andreussi) THEN
             CALL auxbas_pw_pool%create_pw(p_e_interface)
             CALL pw_zero(p_e_interface)
          END IF
+
+         ! Loosen the tolerance as long as the SCF is far from convergence, but only for the
+         ! OT DIIS minimizer: the OT line searches compare energies and need a constant
+         ! tolerance, and with diagonalization the SCF can need more steps
+         eps_iter = sccs_control%eps_sccs
+         IF (ASSOCIATED(scf_env) .AND. (scf_control%eps_scf > 0.0_dp)) THEN
+            IF (ASSOCIATED(scf_env%qs_ot_env) .AND. (scf_env%iter_delta > scf_control%eps_scf)) THEN
+               IF (scf_env%qs_ot_env(1)%settings%ot_method == "DIIS") THEN
+                  f = sccs_control%eps_adapt*scf_env%iter_delta/scf_control%eps_scf
+                  eps_iter = MAX(eps_iter, MIN(f*eps_iter, eps_iter_max))
+               END IF
+            END IF
+         END IF
+         sccs_control%eps_iter_used = eps_iter
 
          ! Main SCCS iteration loop
          iter = 0
@@ -714,11 +731,12 @@ CONTAINS
             END IF
 
             ! Calculate derivative of the current total potential in r-space
+            ! rho_tot_gspace still contains the total charge density of the solute
             CALL pw_poisson_solve(poisson_env=poisson_env, &
                                   density=rho_tot, &
-                                  vhartree=phi_tot, &
+                                  vhartree=v_hartree_gspace, &
                                   dvhartree=dphi_tot)
-            energy%sccs_hartree = 0.5_dp*pw_integral_ab(rho_solute, phi_tot)
+            energy%sccs_hartree = 0.5_dp*pw_integral_ab(rho_tot_gspace, v_hartree_gspace)
 
             ! Update total charge density (solute plus polarisation) in r-space
             ! based on the iterated polarisation charge density
@@ -767,7 +785,7 @@ CONTAINS
             END IF
 
             ! Check if the SCCS iteration cycle is converged to the requested tolerance
-            IF (rho_delta_max <= sccs_control%eps_sccs) THEN
+            IF (rho_delta_max <= eps_iter) THEN
                IF (should_output .AND. (output_unit > 0)) THEN
                   WRITE (UNIT=output_unit, FMT="(T3,A,I0,A)") &
                      "SCCS| Iteration cycle converged in ", iter, " steps"
@@ -804,7 +822,7 @@ CONTAINS
 !$OMP PARALLEL DO DEFAULT(NONE) &
 !$OMP                PRIVATE(i,j,k) &
 !$OMP                SHARED(lb,ub) &
-!$OMP                SHARED(p_e_interface, t, tem_convolution, phi_tot, d_s_rhoel)
+!$OMP                SHARED(p_e_interface, t, tem_convolution, d_s_rhoel)
             DO k = lb(3), ub(3)
                DO j = lb(2), ub(2)
                   DO i = lb(1), ub(1)
@@ -868,6 +886,7 @@ CONTAINS
                                   vhartree=v_hartree_gspace, &
                                   dvhartree=dphi_tot)
          END IF
+         CALL auxbas_pw_pool%create_pw(phi_tot)
          CALL pw_transfer(v_hartree_gspace, phi_tot)
          energy%sccs_hartree = 0.5_dp*pw_integral_ab(rho_solute, phi_tot)
 

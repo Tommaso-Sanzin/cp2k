@@ -1265,7 +1265,6 @@ CONTAINS
                         #:endif
                      END IF
                   END IF
-                  CALL pw_transfer(rhor, rhog)
                   IF (PRESENT(aux_density)) THEN
                      #:if kindd == "r3d_rs"
                         CALL pw_copy(aux_density, rhor)
