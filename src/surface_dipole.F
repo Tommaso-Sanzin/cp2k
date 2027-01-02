@@ -8,10 +8,12 @@
 ! **************************************************************************************************
 MODULE surface_dipole
 
+   USE atomic_kind_types,               ONLY: get_atomic_kind
    USE cp_control_types,                ONLY: dft_control_type
    USE kahan_sum,                       ONLY: accurate_sum
    USE kinds,                           ONLY: dp
    USE mathconstants,                   ONLY: pi
+   USE particle_types,                  ONLY: particle_type
    USE physcon,                         ONLY: bohr,&
                                               evolt
    USE pw_env_types,                    ONLY: pw_env_get,&
@@ -28,6 +30,8 @@ MODULE surface_dipole
    USE qs_energy_types,                 ONLY: qs_energy_type
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
+   USE qs_kind_types,                   ONLY: get_qs_kind,&
+                                              qs_kind_type
    USE qs_rho_types,                    ONLY: qs_rho_get,&
                                               qs_rho_type
    USE qs_subsys_types,                 ONLY: qs_subsys_type
@@ -39,7 +43,7 @@ MODULE surface_dipole
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'surface_dipole'
 
-   PUBLIC :: calc_dipsurf_potential
+   PUBLIC :: calc_dipsurf_potential, check_dipsurf_vacuum
 
 CONTAINS
 
@@ -59,15 +63,15 @@ CONTAINS
       TYPE(qs_energy_type), POINTER                      :: energy
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'calc_dipsurf_potential'
-      REAL(dp), PARAMETER                                :: rhoav_vacuum = 1.E-5_dp
 
-      INTEGER :: handle, i, i_above, i_below, idir_surfdip, ilayer_min, ilow, index_step_up, &
-         ispin, isurf, iup, j, j_top, jsurf, nvac, nvac_max, width
+      INTEGER                                            :: handle, i, i_above, i_below, &
+                                                            idir_surfdip, ilayer_min, ilow, &
+                                                            index_step_up, ispin, isurf, iup, j, &
+                                                            jsurf, width
       INTEGER, DIMENSION(3)                              :: ngrid
       INTEGER, DIMENSION(:, :), POINTER                  :: bo
-      REAL(dp)                                           :: dh(3, 3), dip_hh, height_min, rhoav_min, &
-                                                            vac_above, vac_below, vac_fac, vdip, &
-                                                            vdip_fac
+      REAL(dp)                                           :: dh(3, 3), dip_hh, height_min, vac_above, &
+                                                            vac_below, vac_fac, vdip, vdip_fac
       REAL(dp), ALLOCATABLE, DIMENSION(:)                :: rhoavsurf, smoothed_height
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(pw_c1d_gs_type), POINTER                      :: rho0_s_gs, rho_core, rhoz_cneo_s_gs
@@ -188,29 +192,15 @@ CONTAINS
       ! the grid index decreases with height if the cell vector points along the negative axis
       index_step_up = NINT(SIGN(1.0_dp, dh(idir_surfdip, idir_surfdip)))
       IF (dft_control%pos_dir_surf_dip < 0.0_dp) THEN
-         ! Center of the widest region with negligible density, also across the cell boundary.
-         ! The position of the minimum is numerical noise there. If it moves between the last SCF step
-         ! and the forces, the zero of the potential changes and the forces are wrong.
-         j_top = 0
-         nvac = 0
-         nvac_max = 0
-         DO j = 0, 2*ngrid(idir_surfdip) - 1
-            i = ilow + MODULO(j*index_step_up, ngrid(idir_surfdip))
-            nvac = MERGE(nvac + 1, 0, ABS(rhoavsurf(i)) < rhoav_vacuum)
-            IF (nvac > nvac_max) THEN
-               nvac_max = nvac
-               j_top = j
-            END IF
-         END DO
-         ilayer_min = ilow + MODULO((j_top - nvac_max/2)*index_step_up, ngrid(idir_surfdip))
+         ilayer_min = ilow + vacuum_layer(qs_env, idir_surfdip, dh(idir_surfdip, idir_surfdip), &
+                                          ngrid(idir_surfdip))
       ELSE
          ilayer_min = ilow + MODULO(NINT(dft_control%pos_dir_surf_dip*bohr/dh(idir_surfdip, idir_surfdip)), &
                                     ngrid(idir_surfdip))
       END IF
-      rhoav_min = ABS(rhoavsurf(ilayer_min))
-      IF (rhoav_min >= rhoav_vacuum) THEN
-         CPABORT(" Dipole correction needs more vacuum space above the surface ")
-      END IF
+      ! In the SCF, the vacuum is checked at the end, because the density can be too high here in the first steps
+      qs_env%surface_dipole_ref_density = ABS(rhoavsurf(ilayer_min))
+      IF (qs_env%run_rtp) CALL check_dipsurf_vacuum(qs_env)
 
       height_min = REAL((ilayer_min - ilow), dp)*dh(idir_surfdip, idir_surfdip)
 
@@ -301,5 +291,70 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE calc_dipsurf_potential
+
+! **************************************************************************************************
+!> \brief Stop if the plane-averaged density at the dipole correction plane is not negligible
+!> \param qs_env the qs environment
+! **************************************************************************************************
+   SUBROUTINE check_dipsurf_vacuum(qs_env)
+
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+
+      TYPE(dft_control_type), POINTER                    :: dft_control
+
+      NULLIFY (dft_control)
+      CALL get_qs_env(qs_env, dft_control=dft_control)
+
+      IF (dft_control%surf_dip_correct_switch .AND. qs_env%surface_dipole_ref_density >= 1.0E-5_dp) THEN
+         CPABORT("Dipole correction needs more vacuum space above the surface")
+      END IF
+
+   END SUBROUTINE check_dipsurf_vacuum
+
+! **************************************************************************************************
+!> \brief Find the grid layer in the middle of the vacuum: the farthest one from the van der Waals
+!>        surface of the atoms. It depends only on the atomic positions. If the plane moved during the
+!>        SCF, for example with the density, the zero of the potential would change and the orbital
+!>        energies would not match the potential in the forces.
+!> \param qs_env the qs environment
+!> \param idir Cartesian direction of the surface normal
+!> \param dh grid spacing along idir, negative if the cell vector points along the negative axis
+!> \param npts number of grid layers along idir
+!> \return index of the layer, 0 for the layer at the origin
+! **************************************************************************************************
+   FUNCTION vacuum_layer(qs_env, idir, dh, npts) RESULT(layer)
+
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      INTEGER, INTENT(IN)                                :: idir
+      REAL(dp), INTENT(IN)                               :: dh
+      INTEGER, INTENT(IN)                                :: npts
+      INTEGER                                            :: layer
+
+      INTEGER                                            :: iatom, ikind, j
+      LOGICAL                                            :: floating, ghost
+      REAL(dp)                                           :: dist, vdw_radius
+      REAL(dp), DIMENSION(0:npts-1)                      :: min_dist
+      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+      TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
+
+      NULLIFY (particle_set, qs_kind_set)
+      CALL get_qs_env(qs_env, particle_set=particle_set, qs_kind_set=qs_kind_set)
+
+      min_dist = HUGE(0.0_dp)
+      DO iatom = 1, SIZE(particle_set)
+         CALL get_atomic_kind(particle_set(iatom)%atomic_kind, kind_number=ikind)
+         CALL get_qs_kind(qs_kind_set(ikind), ghost=ghost, floating=floating, vdw_radius=vdw_radius)
+         ! basis functions without an atom can be in the vacuum
+         IF (ghost .OR. floating) CYCLE
+         DO j = 0, npts - 1
+            ! distance in grid spacings, with the nearest periodic image
+            dist = REAL(j, dp) - particle_set(iatom)%r(idir)/dh
+            dist = dist - REAL(npts, dp)*ANINT(dist/REAL(npts, dp))
+            min_dist(j) = MIN(min_dist(j), ABS(dist*dh) - vdw_radius)
+         END DO
+      END DO
+      layer = MAXLOC(min_dist, 1) - 1
+
+   END FUNCTION vacuum_layer
 
 END MODULE surface_dipole

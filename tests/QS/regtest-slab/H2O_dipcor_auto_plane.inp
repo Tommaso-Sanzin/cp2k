@@ -1,5 +1,6 @@
-# The position of the dipole correction plane is chosen automatically. Analytical and numerical forces
-# agree only if it is the same in the last SCF step and in the forces.
+# The position of the dipole correction plane is chosen automatically. The analytical and numerical
+# forces and stress agree only if it is the same in the last SCF step and in the forces. With these
+# coordinates they were wrong when the plane was the center of the region with a density below 1.0E-5 a.u.
 &GLOBAL
   PRINT_LEVEL LOW
   PROJECT H2O_dipcor_auto_plane
@@ -46,9 +47,9 @@
       C 0.0 0.0 5.0
     &END CELL
     &COORD
-      O 4.116 2.441 3.218
-      H 4.697 3.228 3.254
-      H 4.856 1.828 3.032
+      O 4.0928839 2.441 3.218
+      H 4.6738839 3.228 3.254
+      H 4.8328839 1.828 3.032
     &END COORD
     &KIND H
       BASIS_SET DZVP-GTH-PADE

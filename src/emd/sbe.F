@@ -52,6 +52,7 @@ MODULE sbe
                                               release_sbe_env,&
                                               sbe_env_type
    USE sbe_utils,                       ONLY: print_sbe_header_info
+   USE surface_dipole,                  ONLY: check_dipsurf_vacuum
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -621,6 +622,7 @@ CONTAINS
          END SELECT
          ! Run the actual SCF calculation
          CALL scf(qs_env)
+         CALL check_dipsurf_vacuum(qs_env)
          ! Extract the ks-matrix and distribute it
          CALL get_qs_env(qs_env, matrix_ks_kp=matrix_h_kp, kpoints=kpoints)
          CALL replicate_rs_matrices(matrix_h_kp, kpoints, sbe_env%ham_zero_rs, sbe_env%kpoints%cell_to_index)

@@ -309,8 +309,9 @@ CONTAINS
                           name="SURF_DIP_POS", &
                           description="This keyword assigns an user defined position in Angstroms "// &
                           "in the direction normal to the surface (given by SURF_DIP_DIR). "// &
-                          "With a negative value (default), the correction is applied at the center of the "// &
-                          "widest region where the plane-averaged density is below 1.0E-5 a.u.", &
+                          "With a negative value (default), the correction is applied in the middle of the "// &
+                          "vacuum: at the largest distance from the van der Waals surface of the atoms. "// &
+                          "The radii can be changed with VDW_RADIUS in the KIND section.", &
                           usage="SURF_DIP_POS -1.0_dp", &
                           default_r_val=-1.0_dp)
       CALL section_add_keyword(section, keyword)

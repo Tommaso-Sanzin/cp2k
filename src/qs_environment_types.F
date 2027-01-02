@@ -337,6 +337,8 @@ MODULE qs_environment_types
       REAL(KIND=dp)                                         :: vacuum_level_below = 0.0_dp, vacuum_level_above = 0.0_dp
       ! Position of the dipole correction reference plane [Angstrom]
       REAL(KIND=dp)                                         :: surface_dipole_ref_pos = 0.0_dp
+      ! Plane-averaged electron density at this plane [a.u.]
+      REAL(KIND=dp)                                         :: surface_dipole_ref_density = 0.0_dp
       LOGICAL                                               :: surface_dipole_switch_off = .FALSE.
       TYPE(mo_set_type), DIMENSION(:), POINTER              :: mos_last_converged => NULL()
       ! tblite
@@ -1035,6 +1037,7 @@ CONTAINS
       qs_env%vacuum_level_below = 0.0_dp
       qs_env%vacuum_level_above = 0.0_dp
       qs_env%surface_dipole_ref_pos = 0.0_dp
+      qs_env%surface_dipole_ref_density = 0.0_dp
       qs_env%surface_dipole_switch_off = .FALSE.
 
       ! Zero all variables containing results

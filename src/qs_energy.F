@@ -45,6 +45,7 @@ MODULE qs_energy
    USE scf_control_types,               ONLY: scf_control_type
    USE soc_total_energy,                ONLY: abort_if_soc_settings_not_implemented,&
                                               add_spin_orbit_energy_and_forces
+   USE surface_dipole,                  ONLY: check_dipsurf_vacuum
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -149,6 +150,8 @@ CONTAINS
                CALL scf(qs_env)
             END IF
          END IF
+
+         CALL check_dipsurf_vacuum(qs_env)
 
          IF (do_consistent_energies) THEN
             CALL qs_ks_update_qs_env(qs_env, calculate_forces=.FALSE., just_energy=.FALSE.)
